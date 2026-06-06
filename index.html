@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador de Vigas 3D Profesional</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js y OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        .canvas-container {
+            width: 100%;
+            height: 400px;
+            border-radius: 0.5rem;
+            overflow: hidden;
+            cursor: grab;
+        }
+        .canvas-container:active {
+            cursor: grabbing;
+        }
+        /* Estilos para deslizadores */
+        input[type=range] {
+            accent-color: #4f46e5;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans p-4 md:p-8 min-h-screen">
+    <div class="max-w-7xl mx-auto">
+        <h1 class="text-4xl font-extrabold text-center mb-2 text-slate-800">Simulador 3D de Deflexión de Vigas</h1>
+        <p class="text-center text-slate-600 mb-8">Interactúa con los controles para ver la deformación en tiempo real.</p>
+
+        <!-- Controles Globales -->
+        <div class="bg-white p-4 rounded-xl shadow mb-8 max-w-md mx-auto text-center border-t-4 border-indigo-500">
+            <label class="block text-sm text-slate-600 font-bold mb-2">Exageración Visual de la Curva: <span id="val_escala">100</span>x</label>
+            <input id="escala_visual" type="range" min="1" max="300" value="100" class="w-full mb-2" oninput="document.getElementById('val_escala').innerText = this.value; actualizarAmbos()">
+            <p class="text-xs text-slate-500">Aumenta este valor para percibir visualmente deflexiones milimétricas.</p>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-8">
+            
+            <!-- VIGA EN VOLADIZO -->
+            <div class="bg-white p-6 rounded-xl shadow-lg border-t-4 border-blue-500">
+                <h2 class="text-2xl font-bold mb-4 text-center text-blue-700">1. Viga en Voladizo (Empotrada)</h2>
+                
+                <div class="grid grid-cols-2 gap-4 mb-4 bg-slate-50 p-4 rounded-lg border border-slate-200">
+                    <!-- Material y Geometría -->
+                    <div class="col-span-2 sm:col-span-1">
+                        <label class="block text-xs text-slate-500 font-bold uppercase mb-1">Material</label>
+                        <select id="mat_vol" class="w-full border border-slate-300 rounded px-2 py-1 focus:outline-none focus:border-blue-500 font-mono text-sm" onchange="actualizarVoladizo()">
+                            <option value="200e9">Acero (200 GPa)</option>
+                            <option value="69e9">Aluminio (69 GPa)</option>
+                            <option value="30e9">Hormigón (30 GPa)</option>
+                            <option value="10e9">Madera (10 GPa)</option>
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 col-span-2 sm:col-span-1">
+                        <div>
+                            <label class="block text-xs text-slate-500 font-bold uppercase mb-1">Base (cm)</label>
+                            <input id="b_vol" type="number" value="10" step="1" class="w-full border border-slate-300 rounded px-2 py-1 focus:outline-none focus:border-blue-500 font-mono text-sm" oninput="actualizarVoladizo()">
+                        </div>
+                        <div>
+                            <label class="block text-xs text-slate-500 font-bold uppercase mb-1">Altura (cm)</label>
+                            <input id="h_vol" type="number" value="20" step="1" class="w-full border border-slate-300 rounded px-2 py-1 focus:outline-none focus:border-blue-500 font-mono text-sm" oninput="actualizarVoladizo()">
+                        </div>
+                    </div>
+
+                    <!-- Dimensiones y Carga -->
+                    <div class="col-span-2 border-t border-slate-200 pt-3 mt-1"></div>
+                    
+                    <div class="col-span-2 sm:col-span-1">
+                        <label class="block text-xs text-slate-500 font-bold uppercase mb-1">Longitud: <span id="val_l_vol" class="text-blue-600">5.0</span> m</label>
+                        <input id="l_vol" type="range" min="1" max="10" step="0.5" value="5" class="w-full" oninput="document.getElementById('val_l_vol').innerText=this.value; actualizarVoladizo()">
+                    </div>
+                    <div class="col-span-2 sm:col-span-1">
+                        <label class="block text-xs text-slate-500 font-bold uppercase mb-1">Carga q₀: <span id="val_q_vol" class="text-blue-600">5000</span> N/m</label>
+                        <input id="q_vol" type="range" min="0" max="20000" step="500" value="5000" class="w-full" oninput="document.getElementById('val_q_vol').innerText=this.value; actualizarVoladizo()">
+                    </div>
+                </div>
+                
+                <!-- Contenedor 3D Voladizo -->
+                <div id="3d_voladizo" class="canvas-container relative bg-sky-100 shadow-inner">
+                    <!-- HUD Resultados -->
+                    <div class="absolute top-2 right-2 bg-white/90 backdrop-blur border border-slate-200 p-3 rounded shadow-lg text-right pointer-events-none">
+                        <p class="text-xs text-slate-500 font-bold uppercase">Rigidez Calculada (EI)</p>
+                        <p id="hud_ei_vol" class="text-sm font-mono font-bold text-slate-700 mb-2">0 Nm²</p>
+                        <p class="text-xs text-slate-500 font-bold uppercase">Deflexión Máxima</p>
+                        <p id="hud_def_vol" class="text-lg font-mono font-bold text-blue-600">0.00 mm</p>
+                    </div>
+                    <div class="absolute bottom-2 left-2 text-xs font-bold text-white bg-black/50 px-2 py-1 rounded pointer-events-none">Vista 3D: Arrastra para rotar</div>
+                </div>
+            </div>
+
+            <!-- VIGA APOYADA -->
+            <div class="bg-white p-6 rounded-xl shadow-lg border-t-4 border-red-500">
+                <h2 class="text-2xl font-bold mb-4 text-center text-red-700">2. Viga Simplemente Apoyada</h2>
+                
+                <div class="grid grid-cols-2 gap-4 mb-4 bg-slate-50 p-4 rounded-lg border border-slate-200">
+                    <!-- Material y Geometría -->
+                    <div class="col-span-2 sm:col-span-1">
+                        <label class="block text-xs text-slate-500 font-bold uppercase mb-1">Material</label>
+                        <select id="mat_apo" class="w-full border border-slate-300 rounded px-2 py-1 focus:outline-none focus:border-red-500 font-mono text-sm" onchange="actualizarApoyada()">
+                            <option value="200e9">Acero (200 GPa)</option>
+                            <option value="69e9">Aluminio (69 GPa)</option>
+                            <option value="30e9">Hormigón (30 GPa)</option>
+                            <option value="10e9">Madera (10 GPa)</option>
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 col-span-2 sm:col-span-1">
+                        <div>
+                            <label class="block text-xs text-slate-500 font-bold uppercase mb-1">Base (cm)</label>
+                            <input id="b_apo" type="number" value="15" step="1" class="w-full border border-slate-300 rounded px-2 py-1 focus:outline-none focus:border-red-500 font-mono text-sm" oninput="actualizarApoyada()">
+                        </div>
+                        <div>
+                            <label class="block text-xs text-slate-500 font-bold uppercase mb-1">Altura (cm)</label>
+                            <input id="h_apo" type="number" value="30" step="1" class="w-full border border-slate-300 rounded px-2 py-1 focus:outline-none focus:border-red-500 font-mono text-sm" oninput="actualizarApoyada()">
+                        </div>
+                    </div>
+
+                    <!-- Dimensiones y Carga -->
+                    <div class="col-span-2 border-t border-slate-200 pt-3 mt-1"></div>
+                    
+                    <div class="col-span-2 sm:col-span-1">
+                        <label class="block text-xs text-slate-500 font-bold uppercase mb-1">Longitud: <span id="val_l_apo" class="text-red-600">8.0</span> m</label>
+                        <input id="l_apo" type="range" min="2" max="15" step="0.5" value="8" class="w-full" oninput="document.getElementById('val_l_apo').innerText=this.value; actualizarApoyada()">
+                    </div>
+                    <div class="col-span-2 sm:col-span-1">
+                        <label class="block text-xs text-slate-500 font-bold uppercase mb-1">Carga q₀: <span id="val_q_apo" class="text-red-600">8000</span> N/m</label>
+                        <input id="q_apo" type="range" min="0" max="30000" step="500" value="8000" class="w-full" oninput="document.getElementById('val_q_apo').innerText=this.value; actualizarApoyada()">
+                    </div>
+                </div>
+                
+                <!-- Contenedor 3D Apoyada -->
+                <div id="3d_apoyada" class="canvas-container relative bg-sky-100 shadow-inner">
+                    <!-- HUD Resultados -->
+                    <div class="absolute top-2 right-2 bg-white/90 backdrop-blur border border-slate-200 p-3 rounded shadow-lg text-right pointer-events-none">
+                        <p class="text-xs text-slate-500 font-bold uppercase">Rigidez Calculada (EI)</p>
+                        <p id="hud_ei_apo" class="text-sm font-mono font-bold text-slate-700 mb-2">0 Nm²</p>
+                        <p class="text-xs text-slate-500 font-bold uppercase">Deflexión Máxima</p>
+                        <p id="hud_def_apo" class="text-lg font-mono font-bold text-red-600">0.00 mm</p>
+                    </div>
+                    <div class="absolute bottom-2 left-2 text-xs font-bold text-white bg-black/50 px-2 py-1 rounded pointer-events-none">Vista 3D: Arrastra para rotar</div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // --- TEXTURAS GENERADAS PROCEDURALMENTE (Sin imágenes externas) ---
+        function crearTexturaHormigon() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#94a3b8'; ctx.fillRect(0, 0, 256, 256);
+            for(let i=0; i<8000; i++) {
+                ctx.fillStyle = Math.random() > 0.5 ? '#cbd5e1' : '#64748b';
+                ctx.fillRect(Math.random()*256, Math.random()*256, 2, 2);
+            }
+            const textura = new THREE.CanvasTexture(canvas);
+            textura.wrapS = THREE.RepeatWrapping; textura.wrapT = THREE.RepeatWrapping;
+            textura.repeat.set(2, 2);
+            return textura;
+        }
+
+        // --- ECUACIONES FÍSICAS ---
+        function calcularRigidez(E, b_cm, h_cm) {
+            // b y h vienen en cm, convertir a metros
+            const b = b_cm / 100;
+            const h = h_cm / 100;
+            const I = (b * Math.pow(h, 3)) / 12; // Momento de Inercia
+            return E * I; // Rigidez EI
+        }
+
+        function linspace(start, end, num) {
+            const arr = [];
+            const step = (end - start) / (num - 1);
+            for (let i = 0; i < num; i++) { arr.push(start + (step * i)); }
+            return arr;
+        }
+
+        function calc_viga_voladizo(L, q0, EI) {
+            const x = linspace(0, L, 100);
+            const y = x.map(xi => (-q0 * Math.pow(xi, 2) / (24 * EI)) * (Math.pow(xi, 2) - 4 * L * xi + 6 * Math.pow(L, 2)));
+            const maxDef = Math.abs(y[y.length - 1]); // La máxima es al final
+            return { x, y, maxDef };
+        }
+
+        function calc_viga_apoyada(L, q0, EI) {
+            const x = linspace(0, L, 100);
+            const y = x.map(xi => (-q0 * xi / (24 * EI)) * (Math.pow(L, 3) - 2 * L * Math.pow(xi, 2) + Math.pow(xi, 3)));
+            const maxDef = Math.abs(Math.min(...y)); // La máxima (más baja) está en el medio
+            return { x, y, maxDef };
+        }
+
+        // --- LÓGICA DE THREE.JS (GRÁFICOS 3D) ---
+        let sceneVol, cameraVol, rendererVol;
+        let sceneApo, cameraApo, rendererApo;
+        
+        let vigaMeshVol = null; let flechasVol = null;
+        let vigaMeshApo = null; let flechasApo = null;
+        let pilarApoDer = null;
+
+        // Materiales
+        const texturaHormigon = crearTexturaHormigon();
+        const materialHormigon = new THREE.MeshStandardMaterial({ map: texturaHormigon, roughness: 0.9 });
+        const materialAcero = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.3, metalness: 0.8 });
+        const materialSuelo = new THREE.MeshStandardMaterial({ color: 0x86efac, roughness: 1.0 });
+
+        function init3DScene(containerId) {
+            const container = document.getElementById(containerId);
+            const scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xe0f2fe);
+            scene.fog = new THREE.Fog(0xe0f2fe, 15, 50);
+
+            // Luces y Sombras
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+            scene.add(ambientLight);
+            
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            dirLight.position.set(10, 20, 10);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 2048;
+            dirLight.shadow.mapSize.height = 2048;
+            dirLight.shadow.camera.near = 0.5;
+            dirLight.shadow.camera.far = 50;
+            dirLight.shadow.camera.left = -15;
+            dirLight.shadow.camera.right = 15;
+            dirLight.shadow.camera.top = 15;
+            dirLight.shadow.camera.bottom = -15;
+            scene.add(dirLight);
+
+            // Suelo
+            const sueloGeo = new THREE.PlaneGeometry(100, 100);
+            const suelo = new THREE.Mesh(sueloGeo, materialSuelo);
+            suelo.rotation.x = -Math.PI / 2;
+            suelo.position.y = -3.5;
+            suelo.receiveShadow = true;
+            scene.add(suelo);
+
+            // Cámara y Renderizador
+            const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+            const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.shadowMap.enabled = true; // Activar sombras
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            const controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true; controls.dampingFactor = 0.05;
+            controls.maxPolarAngle = Math.PI / 2;
+
+            return { scene, camera, renderer, controls };
+        }
+
+        // Configuración Inicial Voladizo
+        function setupEscenarioVoladizo() {
+            const setup = init3DScene('3d_voladizo');
+            sceneVol = setup.scene; cameraVol = setup.camera; rendererVol = setup.renderer;
+            
+            // Pared Empotrada
+            const paredGeo = new THREE.BoxGeometry(2, 10, 6);
+            const pared = new THREE.Mesh(paredGeo, materialHormigon);
+            pared.position.set(-1, -0.5, 0);
+            pared.castShadow = true; pared.receiveShadow = true;
+            sceneVol.add(pared);
+
+            // Cuadrícula de referencia en la pared
+            const grid = new THREE.GridHelper(10, 10, 0x000000, 0x000000);
+            grid.rotation.z = Math.PI / 2;
+            grid.position.set(0, 0, -3);
+            grid.material.opacity = 0.2;
+            grid.material.transparent = true;
+            sceneVol.add(grid);
+
+            cameraVol.position.set(6, 4, 10);
+            setup.controls.target.set(3, 0, 0);
+            
+            function animate() { requestAnimationFrame(animate); setup.controls.update(); rendererVol.render(sceneVol, cameraVol); }
+            animate();
+        }
+
+        // Configuración Inicial Apoyada
+        function setupEscenarioApoyada() {
+            const setup = init3DScene('3d_apoyada');
+            sceneApo = setup.scene; cameraApo = setup.camera; rendererApo = setup.renderer;
+
+            const pilarGeo = new THREE.BoxGeometry(1.5, 7.5, 2);
+            
+            // Pilar Izquierdo
+            const pilarIzq = new THREE.Mesh(pilarGeo, materialHormigon);
+            pilarIzq.position.set(0, -3.5 + 0.25, 0);
+            pilarIzq.castShadow = true; pilarIzq.receiveShadow = true;
+            sceneApo.add(pilarIzq);
+
+            // Pilar Derecho Móvil
+            pilarApoDer = new THREE.Mesh(pilarGeo, materialHormigon);
+            pilarApoDer.castShadow = true; pilarApoDer.receiveShadow = true;
+            sceneApo.add(pilarApoDer);
+
+            // Cuadrícula de referencia en el fondo
+            const grid = new THREE.GridHelper(20, 20, 0x000000, 0x000000);
+            grid.rotation.z = Math.PI / 2;
+            grid.position.set(4, 0, -3);
+            grid.material.opacity = 0.2; grid.material.transparent = true;
+            sceneApo.add(grid);
+
+            cameraApo.position.set(8, 4, 14);
+            setup.controls.target.set(4, 0, 0);
+
+            function animate() { requestAnimationFrame(animate); setup.controls.update(); rendererApo.render(sceneApo, cameraApo); }
+            animate();
+        }
+
+        // --- FUNCIONES DE DIBUJO ---
+        function crearMallaViga(datos, exageracion, colorObj) {
+            const puntos = [];
+            for (let i = 0; i < datos.x.length; i++) {
+                puntos.push(new THREE.Vector3(datos.x[i], datos.y[i] * exageracion, 0));
+            }
+            const curva = new THREE.CatmullRomCurve3(puntos);
+            const geometria = new THREE.TubeGeometry(curva, 64, 0.25, 4, false);
+            geometria.rotateX(Math.PI / 4); // Perfil cuadrado
+            
+            const material = new THREE.MeshStandardMaterial({ color: colorObj, roughness: 0.3, metalness: 0.8 });
+            const mesh = new THREE.Mesh(geometria, material);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            return mesh;
+        }
+
+        function crearFlechasCarga(datos, q0, exageracion) {
+            const grupo = new THREE.Group();
+            if (q0 <= 0) return grupo;
+
+            // Tamaño y cantidad de flechas basados en la carga
+            const longitudFlecha = Math.min((q0 / 5000) + 0.5, 3); // Max 3 metros visuales
+            const espaciado = Math.max(Math.floor(datos.x.length / 10), 1); // Poner ~10 flechas
+
+            const dir = new THREE.Vector3(0, -1, 0);
+            const color = 0xdc2626; // Rojo oscuro
+
+            for (let i = 0; i < datos.x.length; i += espaciado) {
+                const origen = new THREE.Vector3(datos.x[i], (datos.y[i] * exageracion) + longitudFlecha + 0.3, 0);
+                const flecha = new THREE.ArrowHelper(dir, origen, longitudFlecha, color, 0.3, 0.2);
+                grupo.add(flecha);
+            }
+            return grupo;
+        }
+
+        // --- ACTUALIZACIONES EN TIEMPO REAL ---
+        function formatearCientifico(num) {
+            if (num > 10000) return num.toExponential(2).replace('e+', ' x 10^');
+            return num.toFixed(2);
+        }
+
+        function actualizarVoladizo() {
+            const E = parseFloat(document.getElementById('mat_vol').value);
+            const b = parseFloat(document.getElementById('b_vol').value);
+            const h = parseFloat(document.getElementById('h_vol').value);
+            const L = parseFloat(document.getElementById('l_vol').value);
+            const q0 = parseFloat(document.getElementById('q_vol').value);
+            const escala = parseFloat(document.getElementById('escala_visual').value);
+
+            const EI = calcularRigidez(E, b, h);
+            const datos = calc_viga_voladizo(L, q0, EI);
+
+            // Actualizar HUD
+            document.getElementById('hud_ei_vol').innerText = formatearCientifico(EI) + " Nm²";
+            document.getElementById('hud_def_vol').innerText = (datos.maxDef * 1000).toFixed(2) + " mm";
+
+            // Actualizar 3D
+            if (vigaMeshVol) { sceneVol.remove(vigaMeshVol); vigaMeshVol.geometry.dispose(); vigaMeshVol.material.dispose(); }
+            if (flechasVol) { sceneVol.remove(flechasVol); }
+
+            vigaMeshVol = crearMallaViga(datos, escala, 0x2563eb);
+            flechasVol = crearFlechasCarga(datos, q0, escala);
+            
+            sceneVol.add(vigaMeshVol);
+            sceneVol.add(flechasVol);
+            
+            cameraVol.lookAt(L/2, 0, 0);
+        }
+
+        function actualizarApoyada() {
+            const E = parseFloat(document.getElementById('mat_apo').value);
+            const b = parseFloat(document.getElementById('b_apo').value);
+            const h = parseFloat(document.getElementById('h_apo').value);
+            const L = parseFloat(document.getElementById('l_apo').value);
+            const q0 = parseFloat(document.getElementById('q_apo').value);
+            const escala = parseFloat(document.getElementById('escala_visual').value);
+
+            const EI = calcularRigidez(E, b, h);
+            const datos = calc_viga_apoyada(L, q0, EI);
+
+            // Actualizar HUD
+            document.getElementById('hud_ei_apo').innerText = formatearCientifico(EI) + " Nm²";
+            document.getElementById('hud_def_apo').innerText = (datos.maxDef * 1000).toFixed(2) + " mm";
+
+            // Actualizar 3D
+            if (vigaMeshApo) { sceneApo.remove(vigaMeshApo); vigaMeshApo.geometry.dispose(); vigaMeshApo.material.dispose(); }
+            if (flechasApo) { sceneApo.remove(flechasApo); }
+
+            vigaMeshApo = crearMallaViga(datos, escala, 0x059669); // Verde esmeralda
+            flechasApo = crearFlechasCarga(datos, q0, escala);
+            
+            sceneApo.add(vigaMeshApo);
+            sceneApo.add(flechasApo);
+
+            if (pilarApoDer) pilarApoDer.position.set(L, -3.5 + 0.25, 0);
+            
+            cameraApo.lookAt(L/2, 0, 0);
+        }
+
+        function actualizarAmbos() {
+            actualizarVoladizo();
+            actualizarApoyada();
+        }
+
+        // --- INICIALIZACIÓN ---
+        window.onload = function() {
+            setupEscenarioVoladizo();
+            setupEscenarioApoyada();
+            setTimeout(actualizarAmbos, 150);
+
+            // Responsividad de los lienzos
+            window.addEventListener('resize', () => {
+                const conVol = document.getElementById('3d_voladizo');
+                cameraVol.aspect = conVol.clientWidth / conVol.clientHeight;
+                cameraVol.updateProjectionMatrix();
+                rendererVol.setSize(conVol.clientWidth, conVol.clientHeight);
+
+                const conApo = document.getElementById('3d_apoyada');
+                cameraApo.aspect = conApo.clientWidth / conApo.clientHeight;
+                cameraApo.updateProjectionMatrix();
+                rendererApo.setSize(conApo.clientWidth, conApo.clientHeight);
+            });
+        };
+    </script>
+</body>
+</html>
